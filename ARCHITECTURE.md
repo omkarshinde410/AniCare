@@ -130,6 +130,12 @@ The prediction feature is implemented locally in `server/diseasePrediction.ts` a
 
 This is a small, dataset-driven k-nearest-neighbor classifier, not a trained neural network or a clinically validated diagnostic model. The returned percentage is relative to the selected neighbors; it is not a calibrated probability that an animal has the disease. The UI describes it as an experimental dataset match and recommends veterinary assessment.
 
+## Voice Assistant
+
+Farmers can open `/farmer/assistant` for a multilingual voice-and-text symptom assistant. The browser's Web Speech APIs provide speech recognition and speech synthesis where supported; typed input remains available otherwise. Speech transcripts are editable before submission. The authenticated `/api/chatbot` endpoints return the supported animal and symptom vocabulary and map recognized English, Hindi, and Marathi phrases to dataset symptom labels. The assistant asks for missing animal or symptom information and lets the farmer review and correct recognized values before requesting a match.
+
+The assistant sends reviewed animal/symptom selections to the existing `/api/disease-predictions` KNN service; it does not generate diagnoses or treatment advice. Results are presented as relative dataset matches, with explicit limitations and a path to veterinarian discovery. Conversations and audio are held only in the current browser session and are not persisted by the API. Browser speech-recognition services may process audio according to the browser/provider's own behavior.
+
 ## Validation and Tests
 
 - `npm run build`: TypeScript project check and frontend production build.

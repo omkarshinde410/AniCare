@@ -1,0 +1,367 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import axios from 'axios'
+import { Link } from 'react-router-dom'
+import { api } from '../api'
+import { useLanguage } from '../languageContext'
+import { assistantCopy } from '../chatbotTranslations'
+import { translatePredictionText } from '../predictionTranslations'
+
+type PredictionOptions = {
+  animals: string[]
+  symptoms: string[]
+}
+
+type DiseaseMatch = {
+  disease: string
+  confidence: number
+  matchingExamples: number
+}
+
+type AssistantAnalysis = {
+  animalType: string | null
+  symptoms: string[]
+  needs: 'animal' | 'symptoms' | 'review'
+  urgent: boolean
+}
+
+type ChatMessage = {
+  id: number
+  role: 'assistant' | 'user'
+  content: string
+  matches?: DiseaseMatch[]
+  context?: string[]
+}
+
+type SpeechResultLike = { 0?: { transcript: string } }
+type SpeechEventLike = Event & { resultIndex: number; results: ArrayLike<SpeechResultLike> }
+type SpeechErrorLike = Event & { error: string }
+type SpeechRecognitionLike = {
+  lang: string
+  continuous: boolean
+  interimResults: boolean
+  onresult: ((event: SpeechEventLike) => void) | null
+  onerror: ((event: SpeechErrorLike) => void) | null
+  onend: (() => void) | null
+  onstart: (() => void) | null
+  start: () => void
+  stop: () => void
+}
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike
+
+declare global {
+  interface Window {
+    SpeechRecognition?: SpeechRecognitionConstructor
+    webkitSpeechRecognition?: SpeechRecognitionConstructor
+  }
+}
+
+const languageCodes = { en: 'en-IN', hi: 'hi-IN', mr: 'mr-IN' } as const
+
+export default function VoiceAssistantPage() {
+  const { language } = useLanguage()
+  const copy = assistantCopy[language]
+  const [options, setOptions] = useState<PredictionOptions>({ animals: [], symptoms: [] })
+  const [animalType, setAnimalType] = useState('')
+  const [symptoms, setSymptoms] = useState<string[]>([])
+  const [animalAge, setAnimalAge] = useState('')
+  const [symptomDuration, setSymptomDuration] = useState('')
+  const [appetite, setAppetite] = useState('')
+  const [temperature, setTemperature] = useState('')
+  const [analysis, setAnalysis] = useState<AssistantAnalysis | null>(null)
+  const [messages, setMessages] = useState<ChatMessage[]>([{ id: 0, role: 'assistant', content: '' }])
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState('')
+  const [loadingOptions, setLoadingOptions] = useState(true)
+  const [sending, setSending] = useState(false)
+  const [matching, setMatching] = useState(false)
+  const [listening, setListening] = useState(false)
+  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
+  const nextMessageId = useRef(1)
+
+  useEffect(() => {
+    api.get<PredictionOptions>('/chatbot/options')
+      .then(({ data }) => setOptions(data))
+      .catch(() => setError(copy.requestFailed))
+      .finally(() => setLoadingOptions(false))
+  }, [copy.requestFailed])
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [messages])
+
+  useEffect(() => () => {
+    recognitionRef.current?.stop()
+    window.speechSynthesis?.cancel()
+  }, [])
+
+  const translated = (value: string) => translatePredictionText(value, language) ?? value
+  const spokenMessage = (message: ChatMessage) => {
+    if (!message.matches) return message.content || copy.welcome
+    const matchNames = message.matches.map((match) => `${translated(match.disease)} ${match.confidence} percent`).join('. ')
+    return `${message.content} ${matchNames} ${copy.scoreNote} ${copy.disclaimer}`
+  }
+
+  const speak = (text: string) => {
+    if (!('speechSynthesis' in window)) {
+      setError(copy.speechUnavailable)
+      return
+    }
+    window.speechSynthesis.cancel()
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = languageCodes[language]
+    utterance.voice = window.speechSynthesis.getVoices().find((voice) => voice.lang.toLowerCase().startsWith(language)) ?? null
+    window.speechSynthesis.speak(utterance)
+  }
+
+  const toggleListening = () => {
+    if (listening) {
+      recognitionRef.current?.stop()
+      return
+    }
+
+    const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition
+    if (!Recognition) {
+      setError(copy.speechUnavailable)
+      return
+    }
+
+    setError('')
+    const recognition = new Recognition()
+    recognition.lang = languageCodes[language]
+    recognition.continuous = false
+    recognition.interimResults = true
+    recognition.onstart = () => setListening(true)
+    recognition.onresult = (event) => {
+      const transcript = Array.from(event.results)
+        .map((result) => result[0]?.transcript ?? '')
+        .join(' ')
+        .trim()
+      setDraft(transcript)
+    }
+    recognition.onerror = (event) => {
+      setListening(false)
+      setError(event.error === 'not-allowed' ? copy.microphoneDenied : copy.speechUnavailable)
+    }
+    recognition.onend = () => setListening(false)
+    recognitionRef.current = recognition
+    try {
+      recognition.start()
+    } catch {
+      setListening(false)
+      setError(copy.speechUnavailable)
+    }
+  }
+
+  const analysisReply = (result: AssistantAnalysis) => {
+    if (result.needs === 'animal') return copy.askAnimal
+    if (result.needs === 'symptoms') return copy.askSymptoms
+
+    const animal = translated(result.animalType ?? '')
+    const recognizedSymptoms = result.symptoms.map(translated).join(', ')
+    return copy.review.replace('{animal}', animal).replace('{symptoms}', recognizedSymptoms)
+  }
+
+  const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const message = draft.trim()
+    if (!message || sending || loadingOptions) return
+
+    setError('')
+    setDraft('')
+    setSending(true)
+    setMessages((current) => [...current, { id: nextMessageId.current++, role: 'user', content: message }])
+
+    try {
+      const response = await api.post<AssistantAnalysis>('/chatbot/message', { message, animalType, symptoms })
+      const result = response.data
+      setAnimalType(result.animalType ?? '')
+      setSymptoms(result.symptoms)
+      setAnalysis(result)
+      const reply = `${analysisReply(result)}${result.urgent ? ` ${copy.urgent}` : ''}`
+      setMessages((current) => [...current, { id: nextMessageId.current++, role: 'assistant', content: reply }])
+    } catch (requestError: unknown) {
+      setDraft(message)
+      const errorMessage = axios.isAxiosError<{ message: string }>(requestError)
+        ? requestError.response?.data?.message
+        : undefined
+      setError(errorMessage ?? copy.requestFailed)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const toggleSymptom = (symptom: string) => {
+    setSymptoms((current) => current.includes(symptom)
+      ? current.filter((item) => item !== symptom)
+      : [...current, symptom])
+  }
+
+  const startOver = () => {
+    recognitionRef.current?.stop()
+    window.speechSynthesis?.cancel()
+    setAnimalType('')
+    setSymptoms([])
+    setAnimalAge('')
+    setSymptomDuration('')
+    setAppetite('')
+    setTemperature('')
+    setAnalysis(null)
+    setMessages([{ id: 0, role: 'assistant', content: '' }])
+    setDraft('')
+    setError('')
+    nextMessageId.current = 1
+  }
+
+  const findMatches = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!animalType || symptoms.length === 0 || matching) return
+
+    setError('')
+    setMatching(true)
+    try {
+      const response = await api.post<{ predictions: DiseaseMatch[] }>('/disease-predictions/predict', { animalType, symptoms })
+      const context = [
+        animalAge && `${copy.age}: ${animalAge}`,
+        symptomDuration && `${copy.duration}: ${symptomDuration}`,
+        appetite && `${copy.appetite}: ${appetite}`,
+        temperature && `${copy.temperature}: ${temperature}`,
+      ].filter((item): item is string => Boolean(item))
+      setMessages((current) => [...current, {
+        id: nextMessageId.current++,
+        role: 'assistant',
+        content: response.data.predictions.length ? copy.matches : copy.noMatches,
+        matches: response.data.predictions,
+        context,
+      }])
+    } catch (requestError: unknown) {
+      const message = axios.isAxiosError<{ message: string }>(requestError)
+        ? requestError.response?.data?.message
+        : undefined
+      setError(message ?? copy.requestFailed)
+    } finally {
+      setMatching(false)
+    }
+  }
+
+  return (
+    <main className="page shell voice-assistant-page">
+      <header className="topbar">
+        <div className="brand">AniCare</div>
+        <Link to="/farmer">{copy.back}</Link>
+      </header>
+
+      <section className="voice-assistant-heading">
+        <div>
+          <span className="pill">{copy.animalHealth}</span>
+          <h1>{copy.title}</h1>
+          <p>{copy.subtitle}</p>
+        </div>
+        <button className="button secondary" type="button" onClick={startOver}>{copy.startOver}</button>
+      </section>
+
+      <section className="voice-assistant-card card" aria-label={copy.title}>
+        <div className="voice-chat-log" role="log" aria-live="polite" aria-relevant="additions text">
+          {messages.map((message) => (
+            <article className={`voice-chat-message ${message.role === 'user' ? 'is-user' : 'is-assistant'}`} key={message.id}>
+              <p>{message.id === 0 ? copy.welcome : message.content}</p>
+              {message.role === 'assistant' && (
+                <button className="voice-read-button" type="button" onClick={() => speak(spokenMessage(message))}>
+                  {copy.readAloud}
+                </button>
+              )}
+              {message.matches && (
+                <div className="voice-matches">
+                  {message.matches.length > 0 && (
+                    <>
+                      <p className="muted">{copy.scoreNote}</p>
+                      {message.matches.map((match) => (
+                        <div className="voice-match-row" key={match.disease}>
+                          <strong>{translated(match.disease)}</strong>
+                          <span>{match.confidence}% · {match.matchingExamples} {copy.examples}</span>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                  <p className="voice-disclaimer">{copy.disclaimer}</p>
+                  {message.context && message.context.length > 0 && (
+                    <p className="voice-context-note">
+                      {copy.contextNote} {message.context.join(' · ')}
+                    </p>
+                  )}
+                  <Link className="button secondary" to="/farmer/doctors">{copy.vetLink}</Link>
+                </div>
+              )}
+            </article>
+          ))}
+          {sending && <p className="voice-thinking" aria-live="polite">{copy.matching}</p>}
+          {loadingOptions && <p className="voice-thinking" aria-live="polite">{copy.loading}</p>}
+          <div ref={messagesEndRef} />
+        </div>
+
+        {analysis?.animalType && (
+          <form className="voice-review-panel" onSubmit={findMatches}>
+            <h2>{copy.reviewHeading}</h2>
+            <label>
+              {copy.animal}
+              <select value={animalType} onChange={(event) => setAnimalType(event.target.value)} required>
+                <option value="">{copy.animalRequired}</option>
+                {options.animals.map((animal) => <option key={animal} value={animal}>{translated(animal)}</option>)}
+              </select>
+            </label>
+            <p className="voice-context-prompt">{copy.contextPrompt}</p>
+            <div className="voice-context-fields">
+              <label>{copy.age}<input value={animalAge} onChange={(event) => setAnimalAge(event.target.value)} maxLength={40} /></label>
+              <label>{copy.duration}<input value={symptomDuration} onChange={(event) => setSymptomDuration(event.target.value)} maxLength={80} /></label>
+              <label>{copy.appetite}<input value={appetite} onChange={(event) => setAppetite(event.target.value)} maxLength={80} /></label>
+              <label>{copy.temperature}<input value={temperature} onChange={(event) => setTemperature(event.target.value)} maxLength={40} /></label>
+            </div>
+            <fieldset>
+              <legend>{copy.symptoms}</legend>
+              <div className="voice-symptom-list">
+                {options.symptoms.map((symptom) => (
+                  <label className="symptom-option" key={symptom}>
+                    <input
+                      type="checkbox"
+                      checked={symptoms.includes(symptom)}
+                      onChange={() => toggleSymptom(symptom)}
+                    />
+                    <span>{translated(symptom)}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <button className="button primary" type="submit" disabled={matching || !animalType || symptoms.length === 0}>
+              {matching ? copy.matching : copy.match}
+            </button>
+            {analysis.urgent && <p className="voice-urgent" role="alert">{copy.urgent}</p>}
+          </form>
+        )}
+
+        {error && <p className="error voice-error" role="alert">{error}</p>}
+        {!loadingOptions && (
+          <form className="voice-composer" onSubmit={sendMessage}>
+            <label className="visually-hidden" htmlFor="voice-assistant-message">{copy.placeholder}</label>
+            <textarea
+              id="voice-assistant-message"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={copy.placeholder}
+              rows={2}
+              maxLength={1200}
+            />
+            <div className="voice-composer-actions">
+              <button className="button secondary" type="button" onClick={toggleListening} disabled={sending}>
+                {listening ? copy.stopVoice : copy.startVoice}
+              </button>
+              <button className="button primary" type="submit" disabled={sending || !draft.trim()}>
+                {copy.send}
+              </button>
+            </div>
+          </form>
+        )}
+        <p className="voice-privacy-note">{copy.microphoneNote}</p>
+      </section>
+    </main>
+  )
+}

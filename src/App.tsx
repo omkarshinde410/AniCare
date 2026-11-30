@@ -15,6 +15,7 @@ import BookAppointmentPage from './pages/BookAppointmentPage'
 import DoctorApprovalPage from './pages/DoctorApprovalPage'
 import NotificationsPage from './pages/NotificationsPage'
 import DiseasePredictionPage from './pages/DiseasePredictionPage'
+import VoiceAssistantPage from './pages/VoiceAssistantPage'
 import NotificationToasts from './components/NotificationToasts'
 import { Localized, LanguageSwitcher } from './Language'
 import LogoutButton from './components/LogoutButton'
@@ -27,6 +28,7 @@ function ModuleBottomNav() {
     { to: '/farmer/appointments', label: 'Appointments' },
     { to: '/farmer/alerts', label: 'Alerts' },
     { to: '/farmer/predict', label: 'Predict' },
+    { to: '/farmer/assistant', label: 'Assistant' },
     { to: '/farmer/documents', label: 'Documents' },
     { to: '/farmer/notifications', label: 'Notifications' },
     { to: '/farmer/profile', label: 'Profile' },
@@ -87,6 +89,7 @@ function App() {
         <Route path="/farmer/notifications" element={<NotificationsPage />} />
         <Route path="/farmer/alerts" element={<AlertsPage />} />
         <Route path="/farmer/predict" element={<DiseasePredictionPage />} />
+        <Route path="/farmer/assistant" element={<VoiceAssistantPage />} />
         <Route path="/farmer/profile" element={<ProfilePage />} />
         <Route path="/doctor" element={<DoctorDashboard />} />
         <Route path="/doctor/appointments" element={<AppointmentsPage />} />

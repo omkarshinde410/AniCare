@@ -16,6 +16,7 @@ import paymentRoutes from './routes/payments.js'
 import documentRoutes from './routes/documents.js'
 import diseaseRoutes from './routes/diseaseAlerts.js'
 import diseasePredictionRoutes from './routes/diseasePredictions.js'
+import chatbotRoutes from './routes/chatbot.js'
 import notificationRoutes from './routes/notifications.js'
 import { attachSignaling } from './signaling.js'
 
@@ -53,6 +54,7 @@ app.use('/api/payments', paymentRoutes)
 app.use('/api/documents', documentRoutes)
 app.use('/api/disease-alerts', diseaseRoutes)
 app.use('/api/disease-predictions', diseasePredictionRoutes)
+app.use('/api/chatbot', chatbotRoutes)
 app.use('/api/notifications', notificationRoutes)
 
 if (process.env.NODE_ENV === 'production') {

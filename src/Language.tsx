@@ -10,6 +10,7 @@ const phraseTranslations: Record<string, [string, string]> = {
   'Appointments': ['अपॉइंटमेंट', 'भेटी'],
   'Alerts': ['चेतावनी', 'सूचना'],
   'Predict': ['अनुमान', 'अंदाज'],
+  'Assistant': ['सहायक', 'सहाय्यक'],
   'Documents': ['दस्तावेज़', 'कागदपत्रे'],
   'Notifications': ['सूचनाएं', 'सूचना'],
   'Profile': ['प्रोफ़ाइल', 'प्रोफाइल'],
