@@ -17,6 +17,7 @@ export type AssistantRequest = {
 
 export type AssistantResponse = AssistantAnalysis & {
   reply: string
+  responseLanguage: 'en' | 'hi' | 'mr'
 }
 
 export class AssistantServiceError extends Error {
@@ -31,6 +32,7 @@ export class AssistantServiceError extends Error {
 
 const modelOutputSchema = z.object({
   reply: z.string().trim().min(1).max(800),
+  responseLanguage: z.enum(['en', 'hi', 'mr']),
   animalType: z.string().trim().max(100),
   symptoms: z.array(z.string().trim().min(1).max(100)).max(20),
   urgent: z.boolean(),
@@ -59,11 +61,12 @@ const outputJsonSchema = {
   type: 'object',
   properties: {
     reply: { type: 'string' },
+    responseLanguage: { type: 'string', enum: ['en', 'hi', 'mr'] },
     animalType: { type: 'string', description: 'Exact supported animal name, or an empty string if unknown.' },
     symptoms: { type: 'array', items: { type: 'string' }, description: 'Only symptoms from the supported symptom list.' },
     urgent: { type: 'boolean', description: 'True for potentially life-threatening or rapidly worsening signs.' },
   },
-  required: ['reply', 'animalType', 'symptoms', 'urgent'],
+  required: ['reply', 'responseLanguage', 'animalType', 'symptoms', 'urgent'],
   additionalProperties: false,
 }
 
@@ -84,7 +87,7 @@ const groqResponseFormat = {
 
 const systemInstruction = [
   'You are AniCare, a careful veterinary symptom-intake assistant for farmers.',
-  'Understand the conversation and reply in the language selected by the user: English, Hindi, or Marathi.',
+  'Detect the language of the latest user message. If it is clearly English, Hindi, or Marathi, reply in that language and set responseLanguage to en, hi, or mr respectively. If the message is too short or ambiguous, continue the recent conversation language; if that is unclear, use the requested interface language.',
   'Return a concise, kind, useful reply and structured fields matching the required JSON schema.',
   'Extract an animalType only from the provided supported animal list; otherwise use an empty string.',
   'Extract symptoms only when the user explicitly reports them, and use exact labels from the provided supported symptom list. Never invent or infer an unreported symptom.',
@@ -116,6 +119,7 @@ function buildContext(input: AssistantRequest) {
     currentSymptoms,
     prompt: JSON.stringify({
       responseLanguage: languageNames[input.language],
+      requestedInterfaceLanguage: input.language,
       supportedAnimals: options.animals,
       supportedSymptoms: options.symptoms,
       currentRecognizedDetails: { animalType: validAnimal ?? '', symptoms: currentSymptoms },
@@ -154,6 +158,7 @@ function createAssistantResponse(
 
   return {
     reply: output.reply,
+    responseLanguage: output.responseLanguage,
     animalType,
     symptoms,
     needs: !animalType ? 'animal' : symptoms.length === 0 ? 'symptoms' : 'review',
@@ -240,7 +245,7 @@ async function getGroqResponse(input: AssistantRequest, context: ReturnType<type
 
   const systemContext = [
     systemInstruction,
-    `Respond in ${languageNames[input.language]}.`,
+    `Requested interface language if the message language is unclear: ${languageNames[input.language]}.`,
     `Supported animals: ${JSON.stringify(context.options.animals)}.`,
     `Supported symptoms: ${JSON.stringify(context.options.symptoms)}.`,
     `Current recognized details: ${JSON.stringify({ animalType: context.validAnimal ?? '', symptoms: context.currentSymptoms })}.`,
@@ -302,6 +307,11 @@ export async function getAssistantResponse(input: AssistantRequest): Promise<Ass
     }
   }
 
-  if (failures.length === 1) throw failures[0]
+  if (failures.length === 1) {
+    if (geminiKey && !groqKey) {
+      throw new AssistantServiceError(503, 'Gemini is unavailable and the Groq fallback is not configured. Add GROQ_API_KEY to the deployed server environment.')
+    }
+    throw failures[0]
+  }
   throw new AssistantServiceError(503, 'Gemini and Groq are unavailable. Check both provider keys, model settings, and service status.')
 }

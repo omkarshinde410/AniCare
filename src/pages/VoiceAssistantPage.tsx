@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import axios from 'axios'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
-import { useLanguage } from '../languageContext'
+import { useLanguage, type Language } from '../languageContext'
 import { assistantCopy } from '../chatbotTranslations'
 import { translatePredictionText } from '../predictionTranslations'
 
@@ -20,6 +20,7 @@ type DiseaseMatch = {
 
 type AssistantAnalysis = {
   reply: string
+  responseLanguage: Language
   animalType: string | null
   symptoms: string[]
   needs: 'animal' | 'symptoms' | 'review'
@@ -81,6 +82,7 @@ export default function VoiceAssistantPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
   const nextMessageId = useRef(1)
+  const assistantLanguage: Language = analysis?.responseLanguage ?? language
 
   useEffect(() => {
     api.get<PredictionOptions>('/chatbot/options')
@@ -104,11 +106,11 @@ export default function VoiceAssistantPage() {
     window.speechSynthesis?.cancel()
   }, [])
 
-  const translated = (value: string) => translatePredictionText(value, language) ?? value
+  const translated = (value: string) => translatePredictionText(value, assistantLanguage) ?? value
   const spokenMessage = (message: ChatMessage) => {
     if (!message.matches) return message.content || copy.welcome
     const matchNames = message.matches.map((match) => `${translated(match.disease)} ${match.confidence} percent`).join('. ')
-    return `${message.content} ${matchNames} ${copy.scoreNote} ${copy.disclaimer}`
+    return `${message.content} ${matchNames} ${assistantCopy[assistantLanguage].scoreNote} ${assistantCopy[assistantLanguage].disclaimer}`
   }
 
   const speak = (text: string) => {
@@ -118,8 +120,8 @@ export default function VoiceAssistantPage() {
     }
     window.speechSynthesis.cancel()
     const utterance = new SpeechSynthesisUtterance(text)
-    utterance.lang = languageCodes[language]
-    utterance.voice = window.speechSynthesis.getVoices().find((voice) => voice.lang.toLowerCase().startsWith(language)) ?? null
+    utterance.lang = languageCodes[assistantLanguage]
+    utterance.voice = window.speechSynthesis.getVoices().find((voice) => voice.lang.toLowerCase().startsWith(assistantLanguage)) ?? null
     window.speechSynthesis.speak(utterance)
   }
 
@@ -188,7 +190,7 @@ export default function VoiceAssistantPage() {
       setAnimalType(result.animalType ?? '')
       setSymptoms(result.symptoms)
       setAnalysis(result)
-      const reply = `${result.reply}${result.urgent ? ` ${copy.urgent}` : ''}`
+      const reply = `${result.reply}${result.urgent ? ` ${assistantCopy[result.responseLanguage].urgent}` : ''}`
       setMessages((current) => [...current, { id: nextMessageId.current++, role: 'assistant', content: reply }])
     } catch (requestError: unknown) {
       setDraft(message)
@@ -232,15 +234,15 @@ export default function VoiceAssistantPage() {
     try {
       const response = await api.post<{ predictions: DiseaseMatch[] }>('/disease-predictions/predict', { animalType, symptoms })
       const context = [
-        animalAge && `${copy.age}: ${animalAge}`,
-        symptomDuration && `${copy.duration}: ${symptomDuration}`,
-        appetite && `${copy.appetite}: ${appetite}`,
-        temperature && `${copy.temperature}: ${temperature}`,
+        animalAge && `${assistantCopy[assistantLanguage].age}: ${animalAge}`,
+        symptomDuration && `${assistantCopy[assistantLanguage].duration}: ${symptomDuration}`,
+        appetite && `${assistantCopy[assistantLanguage].appetite}: ${appetite}`,
+        temperature && `${assistantCopy[assistantLanguage].temperature}: ${temperature}`,
       ].filter((item): item is string => Boolean(item))
       setMessages((current) => [...current, {
         id: nextMessageId.current++,
         role: 'assistant',
-        content: response.data.predictions.length ? copy.matches : copy.noMatches,
+        content: response.data.predictions.length ? assistantCopy[assistantLanguage].matches : assistantCopy[assistantLanguage].noMatches,
         matches: response.data.predictions,
         context,
       }])
@@ -284,22 +286,22 @@ export default function VoiceAssistantPage() {
                 <div className="voice-matches">
                   {message.matches.length > 0 && (
                     <>
-                      <p className="muted">{copy.scoreNote}</p>
+                      <p className="muted">{assistantCopy[assistantLanguage].scoreNote}</p>
                       {message.matches.map((match) => (
                         <div className="voice-match-row" key={match.disease}>
                           <strong>{translated(match.disease)}</strong>
-                          <span>{match.confidence}% · {match.matchingExamples} {copy.examples}</span>
+                          <span>{match.confidence}% · {match.matchingExamples} {assistantCopy[assistantLanguage].examples}</span>
                         </div>
                       ))}
                     </>
                   )}
-                  <p className="voice-disclaimer">{copy.disclaimer}</p>
+                  <p className="voice-disclaimer">{assistantCopy[assistantLanguage].disclaimer}</p>
                   {message.context && message.context.length > 0 && (
                     <p className="voice-context-note">
-                      {copy.contextNote} {message.context.join(' · ')}
+                      {assistantCopy[assistantLanguage].contextNote} {message.context.join(' · ')}
                     </p>
                   )}
-                  <Link className="button secondary" to="/farmer/doctors">{copy.vetLink}</Link>
+                  <Link className="button secondary" to="/farmer/doctors">{assistantCopy[assistantLanguage].vetLink}</Link>
                 </div>
               )}
             </article>
@@ -311,23 +313,23 @@ export default function VoiceAssistantPage() {
 
         {analysis?.animalType && (
           <form className="voice-review-panel" onSubmit={findMatches}>
-            <h2>{copy.reviewHeading}</h2>
+            <h2>{assistantCopy[assistantLanguage].reviewHeading}</h2>
             <label>
-              {copy.animal}
+              {assistantCopy[assistantLanguage].animal}
               <select value={animalType} onChange={(event) => setAnimalType(event.target.value)} required>
-                <option value="">{copy.animalRequired}</option>
+                <option value="">{assistantCopy[assistantLanguage].animalRequired}</option>
                 {options.animals.map((animal) => <option key={animal} value={animal}>{translated(animal)}</option>)}
               </select>
             </label>
-            <p className="voice-context-prompt">{copy.contextPrompt}</p>
+            <p className="voice-context-prompt">{assistantCopy[assistantLanguage].contextPrompt}</p>
             <div className="voice-context-fields">
-              <label>{copy.age}<input value={animalAge} onChange={(event) => setAnimalAge(event.target.value)} maxLength={40} /></label>
-              <label>{copy.duration}<input value={symptomDuration} onChange={(event) => setSymptomDuration(event.target.value)} maxLength={80} /></label>
-              <label>{copy.appetite}<input value={appetite} onChange={(event) => setAppetite(event.target.value)} maxLength={80} /></label>
-              <label>{copy.temperature}<input value={temperature} onChange={(event) => setTemperature(event.target.value)} maxLength={40} /></label>
+              <label>{assistantCopy[assistantLanguage].age}<input value={animalAge} onChange={(event) => setAnimalAge(event.target.value)} maxLength={40} /></label>
+              <label>{assistantCopy[assistantLanguage].duration}<input value={symptomDuration} onChange={(event) => setSymptomDuration(event.target.value)} maxLength={80} /></label>
+              <label>{assistantCopy[assistantLanguage].appetite}<input value={appetite} onChange={(event) => setAppetite(event.target.value)} maxLength={80} /></label>
+              <label>{assistantCopy[assistantLanguage].temperature}<input value={temperature} onChange={(event) => setTemperature(event.target.value)} maxLength={40} /></label>
             </div>
             <fieldset>
-              <legend>{copy.symptoms}</legend>
+              <legend>{assistantCopy[assistantLanguage].symptoms}</legend>
               <div className="voice-symptom-list">
                 {options.symptoms.map((symptom) => (
                   <label className="symptom-option" key={symptom}>
@@ -342,9 +344,9 @@ export default function VoiceAssistantPage() {
               </div>
             </fieldset>
             <button className="button primary" type="submit" disabled={matching || !animalType || symptoms.length === 0}>
-              {matching ? copy.matching : copy.match}
+              {matching ? assistantCopy[assistantLanguage].matching : assistantCopy[assistantLanguage].match}
             </button>
-            {analysis.urgent && <p className="voice-urgent" role="alert">{copy.urgent}</p>}
+            {analysis.urgent && <p className="voice-urgent" role="alert">{assistantCopy[assistantLanguage].urgent}</p>}
           </form>
         )}
 

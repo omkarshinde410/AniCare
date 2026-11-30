@@ -68,6 +68,7 @@ describe('voice assistant symptom recognition', () => {
           type: 'text',
           text: JSON.stringify({
             reply: 'I understood that your dog has a fever.',
+            responseLanguage: 'en',
             animalType: 'dog',
             symptoms: ['fever', 'Unsupported symptom'],
             urgent: false,
@@ -111,6 +112,7 @@ describe('voice assistant symptom recognition', () => {
           message: {
             content: JSON.stringify({
               reply: 'I understood that your dog has a cough.',
+              responseLanguage: 'en',
               animalType: 'Dog',
               symptoms: ['Coughing'],
               urgent: false,
@@ -151,6 +153,7 @@ describe('voice assistant symptom recognition', () => {
         message: {
           content: JSON.stringify({
             reply: 'Which animal is coughing?',
+            responseLanguage: 'en',
             animalType: '',
             symptoms: ['Coughing'],
             urgent: false,
@@ -170,6 +173,61 @@ describe('voice assistant symptom recognition', () => {
     expect(result).toMatchObject({ animalType: null, symptoms: ['Coughing'], needs: 'animal' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.groq.com/openai/v1/chat/completions')
+  })
+
+  it('uses the language detected in the user message for the assistant response', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-key')
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      steps: [{
+        type: 'model_output',
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            reply: 'तुमच्या गायीला कोणती लक्षणे दिसत आहेत?',
+            responseLanguage: 'mr',
+            animalType: 'Cow',
+            symptoms: [],
+            urgent: false,
+          }),
+        }],
+      }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await getAssistantResponse({
+      message: 'माझी गाय आजारी आहे',
+      history: [],
+      symptoms: [],
+      language: 'en',
+    })
+
+    expect(result).toMatchObject({
+      reply: 'तुमच्या गायीला कोणती लक्षणे दिसत आहेत?',
+      responseLanguage: 'mr',
+      animalType: 'Cow',
+      needs: 'symptoms',
+    })
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string).system_instruction)
+      .toContain('Detect the language of the latest user message')
+  })
+
+  it('explains that a deployed Groq fallback key is missing', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-key')
+    vi.stubEnv('GROQ_API_KEY', '')
+    vi.stubEnv('GEMINI_MODEL', 'gemini-4-hydrogen')
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(getAssistantResponse({
+      message: 'My dog is coughing',
+      history: [],
+      symptoms: [],
+      language: 'en',
+    })).rejects.toMatchObject({
+      statusCode: 503,
+      message: expect.stringContaining('GROQ_API_KEY'),
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('reports when neither provider is configured instead of silently using local analysis', async () => {
