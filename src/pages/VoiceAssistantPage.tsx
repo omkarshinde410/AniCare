@@ -9,6 +9,7 @@ import { translatePredictionText } from '../predictionTranslations'
 type PredictionOptions = {
   animals: string[]
   symptoms: string[]
+  assistantConfigured: boolean
 }
 
 type DiseaseMatch = {
@@ -18,6 +19,7 @@ type DiseaseMatch = {
 }
 
 type AssistantAnalysis = {
+  reply: string
   animalType: string | null
   symptoms: string[]
   needs: 'animal' | 'symptoms' | 'review'
@@ -60,7 +62,7 @@ const languageCodes = { en: 'en-IN', hi: 'hi-IN', mr: 'mr-IN' } as const
 export default function VoiceAssistantPage() {
   const { language } = useLanguage()
   const copy = assistantCopy[language]
-  const [options, setOptions] = useState<PredictionOptions>({ animals: [], symptoms: [] })
+  const [options, setOptions] = useState<PredictionOptions>({ animals: [], symptoms: [], assistantConfigured: false })
   const [animalType, setAnimalType] = useState('')
   const [symptoms, setSymptoms] = useState<string[]>([])
   const [animalAge, setAnimalAge] = useState('')
@@ -72,6 +74,7 @@ export default function VoiceAssistantPage() {
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [loadingOptions, setLoadingOptions] = useState(true)
+  const [optionsLoadFailed, setOptionsLoadFailed] = useState(false)
   const [sending, setSending] = useState(false)
   const [matching, setMatching] = useState(false)
   const [listening, setListening] = useState(false)
@@ -81,8 +84,14 @@ export default function VoiceAssistantPage() {
 
   useEffect(() => {
     api.get<PredictionOptions>('/chatbot/options')
-      .then(({ data }) => setOptions(data))
-      .catch(() => setError(copy.requestFailed))
+      .then(({ data }) => {
+        setOptions(data)
+        setOptionsLoadFailed(false)
+      })
+      .catch(() => {
+        setOptionsLoadFailed(true)
+        setError(copy.requestFailed)
+      })
       .finally(() => setLoadingOptions(false))
   }, [copy.requestFailed])
 
@@ -153,19 +162,10 @@ export default function VoiceAssistantPage() {
     }
   }
 
-  const analysisReply = (result: AssistantAnalysis) => {
-    if (result.needs === 'animal') return copy.askAnimal
-    if (result.needs === 'symptoms') return copy.askSymptoms
-
-    const animal = translated(result.animalType ?? '')
-    const recognizedSymptoms = result.symptoms.map(translated).join(', ')
-    return copy.review.replace('{animal}', animal).replace('{symptoms}', recognizedSymptoms)
-  }
-
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const message = draft.trim()
-    if (!message || sending || loadingOptions) return
+    if (!message || sending || loadingOptions || !options.assistantConfigured) return
 
     setError('')
     setDraft('')
@@ -173,12 +173,22 @@ export default function VoiceAssistantPage() {
     setMessages((current) => [...current, { id: nextMessageId.current++, role: 'user', content: message }])
 
     try {
-      const response = await api.post<AssistantAnalysis>('/chatbot/message', { message, animalType, symptoms })
+      const history = messages
+        .filter((item) => item.id !== 0 && !item.matches)
+        .slice(-12)
+        .map(({ role, content }) => ({ role, content }))
+      const response = await api.post<AssistantAnalysis>('/chatbot/message', {
+        message,
+        history,
+        animalType,
+        symptoms,
+        language,
+      })
       const result = response.data
       setAnimalType(result.animalType ?? '')
       setSymptoms(result.symptoms)
       setAnalysis(result)
-      const reply = `${analysisReply(result)}${result.urgent ? ` ${copy.urgent}` : ''}`
+      const reply = `${result.reply}${result.urgent ? ` ${copy.urgent}` : ''}`
       setMessages((current) => [...current, { id: nextMessageId.current++, role: 'assistant', content: reply }])
     } catch (requestError: unknown) {
       setDraft(message)
@@ -339,6 +349,9 @@ export default function VoiceAssistantPage() {
         )}
 
         {error && <p className="error voice-error" role="alert">{error}</p>}
+        {!loadingOptions && !optionsLoadFailed && !options.assistantConfigured && (
+          <p className="error voice-error" role="alert">{copy.geminiMissing}</p>
+        )}
         {!loadingOptions && (
           <form className="voice-composer" onSubmit={sendMessage}>
             <label className="visually-hidden" htmlFor="voice-assistant-message">{copy.placeholder}</label>
@@ -354,7 +367,7 @@ export default function VoiceAssistantPage() {
               <button className="button secondary" type="button" onClick={toggleListening} disabled={sending}>
                 {listening ? copy.stopVoice : copy.startVoice}
               </button>
-              <button className="button primary" type="submit" disabled={sending || !draft.trim()}>
+              <button className="button primary" type="submit" disabled={sending || !draft.trim() || !options.assistantConfigured}>
                 {copy.send}
               </button>
             </div>

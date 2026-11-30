@@ -132,9 +132,9 @@ This is a small, dataset-driven k-nearest-neighbor classifier, not a trained neu
 
 ## Voice Assistant
 
-Farmers can open `/farmer/assistant` for a multilingual voice-and-text symptom assistant. The browser's Web Speech APIs provide speech recognition and speech synthesis where supported; typed input remains available otherwise. Speech transcripts are editable before submission. The authenticated `/api/chatbot` endpoints return the supported animal and symptom vocabulary and map recognized English, Hindi, and Marathi phrases to dataset symptom labels. The assistant asks for missing animal or symptom information and lets the farmer review and correct recognized values before requesting a match.
+Farmers can open `/farmer/assistant` for a multilingual voice-and-text symptom assistant. The browser's Web Speech APIs provide speech recognition and speech synthesis where supported; typed input remains available otherwise. Speech transcripts are editable before submission. The authenticated `/api/chatbot` endpoints use Gemini Interactions API (`gemini-4-hydrogen` by default) for English, Hindi, and Marathi conversation and symptom intake. Structured model output is restricted to, then validated against, the supported animal and symptom vocabulary. The assistant asks for missing or unclear information and lets the farmer review and correct recognized values before requesting a match.
 
-The assistant sends reviewed animal/symptom selections to the existing `/api/disease-predictions` KNN service; it does not generate diagnoses or treatment advice. Results are presented as relative dataset matches, with explicit limitations and a path to veterinarian discovery. Conversations and audio are held only in the current browser session and are not persisted by the API. Browser speech-recognition services may process audio according to the browser/provider's own behavior.
+The assistant sends reviewed animal/symptom selections to the existing `/api/disease-predictions` KNN service; Gemini does not select or diagnose diseases, and the assistant does not provide treatment advice. Results are presented as relative dataset matches, with explicit limitations and a path to veterinarian discovery. The server sends Gemini stateless Interactions requests (`store: false`) and does not persist conversations or audio. Chat text is sent to Google's Gemini API for processing; browser speech-recognition services may also process audio according to the browser/provider's behavior. Users should review Google's API data terms and configure a server-side Gemini API key restricted to the Gemini API.
 
 ## Validation and Tests
 
@@ -153,5 +153,7 @@ See `.env.example` for the development template.
 - `PORT`: Express port (defaults to `4000`).
 - `CLIENT_URL`: allowed browser origin for CORS.
 - `APPOINTMENT_UTC_OFFSET`: appointment timezone offset (defaults to `+05:30`).
+- `GEMINI_API_KEY`: optional server-only key for the voice assistant; configure it in `.env` or the deployment secret manager. Never expose it with a `VITE_` variable or commit it.
+- `GEMINI_MODEL`: optional Gemini model ID (defaults to `gemini-4-hydrogen`).
 - `VITE_API_URL`: optional frontend API base URL; defaults to `/api`.
 - `VITE_TURN_URL`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL`: optional self-hosted TURN credentials supplied at frontend build time.

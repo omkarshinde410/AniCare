@@ -40,6 +40,7 @@ export const assistantCopy: Record<Language, {
   startOver: string
   loading: string
   examples: string
+  geminiMissing: string
 }> = {
   en: {
     title: 'AniCare voice assistant',
@@ -71,7 +72,7 @@ export const assistantCopy: Record<Language, {
     scoreNote: 'Scores are relative to the matching records; they are not medical probabilities.',
     disclaimer: 'This experimental dataset match is not a diagnosis. I cannot recommend medicines, dosages, or treatment. Consult a qualified veterinarian, especially if symptoms are serious or worsening.',
     vetLink: 'Find a veterinarian',
-    microphoneNote: 'Microphone use depends on browser/device speech support. Speech may be processed by your browser’s speech provider. AniCare does not save this conversation or audio; you can type instead.',
+    microphoneNote: 'Your message is sent to Google Gemini to generate a reply. AniCare does not save chat or audio; Gemini requests use stateless mode. Browser speech may also be processed by its provider. Review provider privacy terms; you can type instead.',
     speechUnavailable: 'Speech recognition is not available in this browser. You can still type your message.',
     microphoneDenied: 'Microphone access was not allowed. Check browser permissions or type your message.',
     requestFailed: 'I could not process that message. Please try again.',
@@ -81,6 +82,7 @@ export const assistantCopy: Record<Language, {
     startOver: 'Start a new check',
     loading: 'Loading the supported animal and symptom list…',
     examples: 'matching examples',
+    geminiMissing: 'Gemini is not configured. Add GEMINI_API_KEY to the server environment and restart AniCare.',
   },
   hi: {
     title: 'AniCare वॉइस सहायक',
@@ -112,7 +114,7 @@ export const assistantCopy: Record<Language, {
     scoreNote: 'स्कोर मिलते-जुलते रिकॉर्ड की तुलना है; यह बीमारी की संभावना नहीं है।',
     disclaimer: 'यह प्रायोगिक डेटासेट मिलान निदान नहीं है। मैं दवा, खुराक या उपचार की सलाह नहीं दे सकता। योग्य पशु चिकित्सक से सलाह लें, खासकर लक्षण गंभीर हों या बढ़ रहे हों।',
     vetLink: 'पशु चिकित्सक खोजें',
-    microphoneNote: 'माइक्रोफ़ोन आपके ब्राउज़र/डिवाइस की वाणी सुविधा पर निर्भर है। आवाज़ ब्राउज़र के वाणी सेवा प्रदाता द्वारा संसाधित हो सकती है। AniCare बातचीत या ऑडियो सहेजता नहीं है; आप लिख भी सकते हैं।',
+    microphoneNote: 'जवाब बनाने के लिए आपका संदेश Google Gemini को भेजा जाता है। AniCare चैट या ऑडियो सहेजता नहीं है; Gemini अनुरोध स्टेटलेस मोड में होते हैं। ब्राउज़र की वाणी सेवा भी आवाज़ संसाधित कर सकती है। सेवा की गोपनीयता शर्तें देखें; आप लिख भी सकते हैं।',
     speechUnavailable: 'इस ब्राउज़र में वाणी पहचान उपलब्ध नहीं है। आप संदेश लिख सकते हैं।',
     microphoneDenied: 'माइक्रोफ़ोन की अनुमति नहीं मिली। ब्राउज़र अनुमति जाँचें या संदेश लिखें।',
     requestFailed: 'संदेश संसाधित नहीं हो सका। कृपया फिर से प्रयास करें।',
@@ -122,6 +124,7 @@ export const assistantCopy: Record<Language, {
     startOver: 'नई जाँच शुरू करें',
     loading: 'पशु और लक्षणों की सूची लोड हो रही है…',
     examples: 'मिलते-जुलते उदाहरण',
+    geminiMissing: 'Gemini कॉन्फ़िगर नहीं है। सर्वर वातावरण में GEMINI_API_KEY जोड़कर AniCare को फिर शुरू करें।',
   },
   mr: {
     title: 'AniCare व्हॉइस सहाय्यक',
@@ -153,7 +156,7 @@ export const assistantCopy: Record<Language, {
     scoreNote: 'गुण हे जुळलेल्या नोंदींच्या तुलनेवर आधारित आहेत; ते आजाराची शक्यता नाहीत.',
     disclaimer: 'ही प्रायोगिक डेटासेट जुळवणी निदान नाही. मी औषध, मात्रा किंवा उपचार सुचवू शकत नाही. पात्र पशुवैद्यकांचा सल्ला घ्या, विशेषतः लक्षणे गंभीर किंवा वाढत असल्यास.',
     vetLink: 'पशुवैद्य शोधा',
-    microphoneNote: 'मायक्रोफोन ब्राउझर/डिव्हाइसच्या वाणी सुविधेवर अवलंबून आहे. आवाज ब्राउझरच्या वाणी सेवा प्रदात्याकडून प्रक्रिया केला जाऊ शकतो. AniCare संभाषण किंवा ऑडिओ जतन करत नाही; तुम्ही टाइप करू शकता.',
+    microphoneNote: 'उत्तर तयार करण्यासाठी तुमचा संदेश Google Gemini कडे पाठवला जातो. AniCare चॅट किंवा ऑडिओ जतन करत नाही; Gemini विनंत्या स्टेटलेस मोडमध्ये असतात. ब्राउझरची वाणी सेवा देखील आवाज प्रक्रिया करू शकते. सेवा गोपनीयता अटी पहा; तुम्ही टाइप करू शकता.',
     speechUnavailable: 'या ब्राउझरमध्ये वाणी ओळख उपलब्ध नाही. तुम्ही संदेश टाइप करू शकता.',
     microphoneDenied: 'मायक्रोफोनची परवानगी मिळाली नाही. ब्राउझर परवानगी तपासा किंवा संदेश टाइप करा.',
     requestFailed: 'संदेश प्रक्रिया करता आला नाही. कृपया पुन्हा प्रयत्न करा.',
@@ -163,5 +166,6 @@ export const assistantCopy: Record<Language, {
     startOver: 'नवीन तपासणी सुरू करा',
     loading: 'जनावरांची आणि लक्षणांची यादी लोड होत आहे…',
     examples: 'जुळणारी उदाहरणे',
+    geminiMissing: 'Gemini कॉन्फिगर केलेले नाही. सर्व्हर वातावरणात GEMINI_API_KEY जोडा आणि AniCare पुन्हा सुरू करा.',
   },
 }
