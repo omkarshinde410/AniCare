@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { analyzeAssistantMessage } from '../chatbot.js'
-import { GeminiServiceError, getGeminiAssistantResponse } from '../geminiAssistant.js'
+import { AssistantServiceError, getAssistantResponse } from '../assistantService.js'
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -77,7 +77,7 @@ describe('voice assistant symptom recognition', () => {
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     vi.stubGlobal('fetch', fetchMock)
 
-    const result = await getGeminiAssistantResponse({
+    const result = await getAssistantResponse({
       message: 'My dog has a fever',
       history: [],
       symptoms: [],
@@ -100,17 +100,90 @@ describe('voice assistant symptom recognition', () => {
     })
   })
 
-  it('reports a missing Gemini key instead of silently using local analysis', async () => {
-    vi.stubEnv('GEMINI_API_KEY', '')
+  it('falls back to Groq when Gemini authentication fails', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'invalid-gemini-key')
+    vi.stubEnv('GROQ_API_KEY', 'test-groq-key')
+    vi.stubEnv('GROQ_MODEL', 'openai/gpt-oss-20b')
     const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('', { status: 401 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              reply: 'I understood that your dog has a cough.',
+              animalType: 'Dog',
+              symptoms: ['Coughing'],
+              urgent: false,
+            }),
+          },
+        }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(getGeminiAssistantResponse({
+    const result = await getAssistantResponse({
       message: 'My dog is coughing',
       history: [],
       symptoms: [],
       language: 'en',
-    })).rejects.toMatchObject<Partial<GeminiServiceError>>({ statusCode: 503 })
+    })
+
+    expect(result).toMatchObject({
+      reply: 'I understood that your dog has a cough.',
+      animalType: 'Dog',
+      symptoms: ['Coughing'],
+      needs: 'review',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('https://api.groq.com/openai/v1/chat/completions')
+    const groqRequest = fetchMock.mock.calls[1]?.[1]
+    expect(new Headers(groqRequest?.headers).get('authorization')).toBe('Bearer test-groq-key')
+    expect(JSON.parse(groqRequest?.body as string)).toMatchObject({
+      model: 'openai/gpt-oss-20b',
+      response_format: { type: 'json_schema', json_schema: { strict: true } },
+    })
+  })
+
+  it('uses Groq when no Gemini key is configured', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '')
+    vi.stubEnv('GROQ_API_KEY', 'test-groq-key')
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            reply: 'Which animal is coughing?',
+            animalType: '',
+            symptoms: ['Coughing'],
+            urgent: false,
+          }),
+        },
+      }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await getAssistantResponse({
+      message: 'Something is coughing',
+      history: [],
+      symptoms: [],
+      language: 'en',
+    })
+
+    expect(result).toMatchObject({ animalType: null, symptoms: ['Coughing'], needs: 'animal' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.groq.com/openai/v1/chat/completions')
+  })
+
+  it('reports when neither provider is configured instead of silently using local analysis', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '')
+    vi.stubEnv('GROQ_API_KEY', '')
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(getAssistantResponse({
+      message: 'My dog is coughing',
+      history: [],
+      symptoms: [],
+      language: 'en',
+    })).rejects.toMatchObject<Partial<AssistantServiceError>>({ statusCode: 503 })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

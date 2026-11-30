@@ -350,7 +350,7 @@ export default function VoiceAssistantPage() {
 
         {error && <p className="error voice-error" role="alert">{error}</p>}
         {!loadingOptions && !optionsLoadFailed && !options.assistantConfigured && (
-          <p className="error voice-error" role="alert">{copy.geminiMissing}</p>
+          <p className="error voice-error" role="alert">{copy.assistantMissing}</p>
         )}
         {!loadingOptions && (
           <form className="voice-composer" onSubmit={sendMessage}>

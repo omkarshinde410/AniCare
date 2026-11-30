@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { getGeminiAssistantResponse, GeminiServiceError } from '../geminiAssistant.js'
+import { getAssistantResponse, AssistantServiceError } from '../assistantService.js'
 import { getPredictionOptions } from '../diseasePrediction.js'
 import { requireAuth, requireRole, type AuthRequest } from '../middleware/auth.js'
 
@@ -11,7 +11,7 @@ router.use(requireAuth, requireRole('FARMER'))
 router.get('/options', (_req, res) => {
   return res.json({
     ...getPredictionOptions(),
-    assistantConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    assistantConfigured: Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.GROQ_API_KEY?.trim()),
   })
 })
 
@@ -32,10 +32,10 @@ router.post('/message', async (req: AuthRequest, res) => {
   }
 
   try {
-    const response = await getGeminiAssistantResponse(parsed.data)
+    const response = await getAssistantResponse(parsed.data)
     return res.json(response)
   } catch (error) {
-    if (error instanceof GeminiServiceError) {
+    if (error instanceof AssistantServiceError) {
       return res.status(error.statusCode).json({ message: error.message })
     }
     throw error
